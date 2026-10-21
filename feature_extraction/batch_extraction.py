@@ -11,12 +11,13 @@ REMOTE_DIR = Path(sys.argv[2]) # The directory where the dataset lives
 BATCH_DIR = Path(sys.argv[3]) # The directory where the dataset (batch) gets pulled to
 MODEL = sys.argv[4] # Model name
 ID = int(sys.argv[5]) # either '0' or '1'
-FILES = pd.read_csv(WORK_DIR / 'assigned.csv')
 
 BATCH_SIZE = 600
 MODELS =  ['h-optimus-1', 'conchv15', 'gigapath', 'virchow2']
 TOKENS = {}
 assert MODEL in MODELS or MODEL=='check', f"{MODEL} doesn't exist, try {MODELS} or 'check'. {type(MODEL)}"
+FILES = pd.read_csv(WORK_DIR / 'metadata' / f'assigned_{MODEL}.csv') # Simple files that contains how the dataset is split up for parralelization.
+
 
 # Used for failed attempts (so we don't get stuck in the while True loop.)
 ATTEMPTS = {}
@@ -114,7 +115,7 @@ def main():
         # 2. Copy the files for this batch to the local node
         BATCH_DIR.mkdir(parents=True, exist_ok=True)
         time = datetime.now()
-        print(f"({time.day:2}-{time.month:2}-{time.year:4} @ {time.hour:02}:{time.minute:02}):\tCopying {len(current_batch)} file(s) over...")
+        print(f"({time.day:2}-{time.month:2}-{time.year:4} @ {time.hour:02}:{time.minute:02}):\tCopying {len(current_batch)} file(s) to node...")
         for file in current_batch:
             shutil.copy2(file, BATCH_DIR / file.name)
         time = datetime.now()
@@ -160,12 +161,9 @@ def main():
         # 6. Start feature extraction as a subprocess (that way vram gets cleared properly when the code is done)
         time = datetime.now()
         print(f"({time.day:2}-{time.month:2}-{time.year:4} @ {time.hour:02}:{time.minute:02}):\tStarting embedding of {len(current_batch)} slides.")
-        try:
-            subprocess.run([sys.executable, WORK_DIR / 'feature_extraction' / 'feature_extraction.py', MODEL, BATCH_DIR.resolve(), WORK_DIR.resolve()], env=env, check=True)
-        except subprocess.CalledProcessError as oopsie: # this should no longer be needed, TODO CHECK!
-            print('='*10)
-            print(oopsie)
-            print('='*10)
+
+        subprocess.run([sys.executable, WORK_DIR / 'feature_extraction' / 'feature_extraction.py', MODEL, BATCH_DIR.resolve(), WORK_DIR.resolve()], env=env, check=True)
+
 
 
         # 7. keep track of whether slide files failed (exceeding MAX_ATTEMPTS cull the file (which will need manual checking at some point.))
