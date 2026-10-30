@@ -15,7 +15,8 @@ ID = int(sys.argv[5]) # either '0' or '1'
 BATCH_SIZE = 600
 MODELS =  ['h-optimus-1', 'conchv15', 'gigapath', 'virchow2']
 TOKENS = {}
-assert MODEL in MODELS or MODEL=='check', f"{MODEL} doesn't exist, try {MODELS} or 'check'. {type(MODEL)}"
+assert MODEL in MODELS, f"{MODEL} doesn't exist, try one of {MODELS}."
+
 FILES = pd.read_csv(WORK_DIR / 'metadata' / f'assigned_{MODEL}.csv') # Simple files that contains how the dataset is split up for parralelization.
 
 
@@ -162,7 +163,18 @@ def main():
         time = datetime.now()
         print(f"({time.day:2}-{time.month:2}-{time.year:4} @ {time.hour:02}:{time.minute:02}):\tStarting embedding of {len(current_batch)} slides.")
 
-        subprocess.run([sys.executable, WORK_DIR / 'feature_extraction' / 'feature_extraction.py', MODEL, BATCH_DIR.resolve(), WORK_DIR.resolve()], env=env, check=True)
+        killed = False
+        try:
+            subprocess.run([sys.executable, WORK_DIR / 'feature_extraction' / 'feature_extraction.py', MODEL, BATCH_DIR.resolve(), WORK_DIR.resolve()], env=env, check=True)
+        except subprocess.CalledProcessError as e:
+            print(f"{MODEL} failed on this batch (exit {e.returncode})", flush=True)
+            if e.returncode == -9:                         # SIGKILL: almost always the OOM killer
+                killed = True
+                if BATCH_SIZE <= 10:
+                    raise                                  # already tiny, something else is wrong
+                BATCH_SIZE = max(10, BATCH_SIZE // 2)
+                print(f"Out of memory, batch size reduced to {BATCH_SIZE}", flush=True)
+
 
 
 

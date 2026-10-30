@@ -22,6 +22,7 @@ def _load_tiling_process_df_str_id(path) -> pd.DataFrame:
     Work around a slide2vec bug: process_list.csv's sample_id column gets read back as int64 when filenames are purely numeric,
     but slide.sample_id is always a str (Path(slide).stem), so the equality check in prepare_tiled_slides() never matches and
     raises "No process-list entry found" even when tiling succeeded. Therefore this short function forces the column back to str type.
+
     Parameters
     ----------
     path : str | Path
