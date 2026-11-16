@@ -17,7 +17,7 @@ MODELS =  ['h-optimus-1', 'conchv15', 'gigapath', 'virchow2']
 TOKENS = {}
 assert MODEL in MODELS, f"{MODEL} doesn't exist, try one of {MODELS}."
 
-FILES = pd.read_csv(WORK_DIR / 'metadata' / f'assigned_{MODEL}.csv') # Simple files that contains how the dataset is split up for parralelization.
+FILES = pd.read_csv(WORK_DIR / 'feature_extraction' / 'metadata' / f'assigned_{MODEL}.csv') # Simple files that contains how the dataset is split up for parralelization.
 
 
 # Used for failed attempts (so we don't get stuck in the while True loop.)
@@ -65,7 +65,7 @@ def fetch_batch() -> list[Path]:
             continue
         for file in slide_location.glob("*.svs"):
             # Check whether output already exists:
-            if (WORK_DIR/ 'embeddings' / MODEL / 'tile_embeddings'/ f'{file.stem}.pt').exists():
+            if (WORK_DIR/ 'feature_extraction' / 'embeddings' / MODEL / 'tile_embeddings'/ f'{file.stem}.pt').exists():
                 continue
 
             # Check if file is assigned to this jobs 'ID'.

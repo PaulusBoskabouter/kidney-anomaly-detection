@@ -12,9 +12,9 @@ TOKENS.csv
 test.py
 cufile.log
 
-embeddings/*
+feature_extraction/embeddings/*
 segmentation/*
 dataset/*
 masks/*
 results/*
-metadata/*
+*/metadata/*

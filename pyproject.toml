@@ -10,5 +10,7 @@ dependencies = [
     "numpy>=1.26.4",
     "openslide-bin>=4.0.1.2",
     "openslide-python>=1.4.6",
+    "scikit-learn>=1.7.2",
     "slide2vec>=6.0.1",
+    "torch-geometric>=2.8.1",
 ]
