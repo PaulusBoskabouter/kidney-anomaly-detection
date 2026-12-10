@@ -1,9 +1,10 @@
 import pandas as pd
 import sys, json, optuna
 
+from sklearn.metrics import roc_auc_score
 from optuna.trial import TrialState
 from pathlib import Path
-from classifiers.models.dataloader import SlideLoader, get_split
+from classifiers.dataloader import SlideLoader, get_split
 from classifiers.models.neuralnet import LinNetwork
 
 
@@ -95,37 +96,34 @@ if __name__ == "__main__":
     }).T
     print(summary.sort_values("best_val_loss"))
 
-    # Train models with best hyperparameters
     for a, s in studies.items():
         s.trials_dataframe().to_csv(db_path / f"results_{a}.csv")
-        rows, curves = [], {}
 
-        for agg, study in studies.items():
-            p = study.best_params
-            print(f"\nFinal model {model}/{agg} with {p}")
+    rows, curves = [], {}
+    for agg, study in studies.items():
+        p = study.best_params
+        print(f"\nFinal model {model}/{agg} with {p}")
 
-            train_set = SlideLoader(method=agg, files=files['train'], labels=labels['train'])
-            val_set = SlideLoader(method=agg, files=files['val'], labels=labels['val'])
-            test_set = SlideLoader(method=agg, files=files['test'], labels=labels['test'])
+        train_set = SlideLoader(files['tune_train'], labels['tune_train'], method=agg)  # ~80% of train
+        stop_set  = SlideLoader(files['tune_val'],   labels['tune_val'],   method=agg)  # ~20%, early stopping only
+        val_set   = SlideLoader(files['val'],        labels['val'],        method=agg)  # model comparison only
 
-            network = LinNetwork(
-                model_name=agg,
-                input_dim=MODELS[model],
-                results_dir=out_dir,
-                epochs=2,
-                batch_size=p["batch_size"],
-                lr=p["lr"],
-                weight_decay=p["weight_decay"],
-                patience=15,
-            )
-            if (out_dir / agg / 'best.pt').exists():
-                print("loading previously trained model")
-                network.load(out_dir / agg, "best", load_history=False)
-            network.train_model(train_set=train_set, val_set=val_set)   # saves best.pt, history.json, training_curves.png
+        network = LinNetwork(
+            model_name=agg,
+            input_dim=MODELS[model],
+            results_dir=out_dir,
+            epochs=2,
+            batch_size=p["batch_size"],
+            lr=p["lr"],
+            weight_decay=p["weight_decay"],
+            patience=15,
+        )
+        network.train_model(train_set=train_set, val_set=stop_set)
 
-            y_prob, y_true = network.predict_dataset(test_set)
-            curves[agg] = (y_true, y_prob)
-            rows.append({"model": model, "agg": agg, "best_epoch": network.best_epoch, **p})
+        y_prob, y_true = network.predict_dataset(val_set)
+        curves[agg] = (y_true, y_prob)
+        rows.append({"model": model, "agg": agg, "best_epoch": network.best_epoch,
+                        "val_auroc": roc_auc_score(y_true, y_prob), **p})
 
-        final = pd.DataFrame(rows)
-        final.to_csv(out_dir / f"final_results.csv", index=False)
+    final = pd.DataFrame(rows)
+    final.to_csv(out_dir / "final_results.csv", index=False)

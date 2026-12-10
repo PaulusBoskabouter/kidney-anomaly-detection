@@ -1,9 +1,10 @@
 import sys, optuna
 import pandas as pd
 
+from sklearn.metrics import roc_auc_score
 from pathlib import Path
 from optuna.trial import TrialState
-from classifiers.models.dataloader import SlideLoader, get_split
+from classifiers.dataloader import SlideLoader, get_split
 from classifiers.models.svm import SVMClassifier
 
 
@@ -74,16 +75,27 @@ if __name__ == "__main__":
     for a, s in studies.items():
         s.trials_dataframe().to_csv(db_path /  f"results_{model}_{a}.csv")
 
-    # Final models: best params, trained on the full train split
+
+    # Final models: best params, trained on the full train split, scored on val
     rows, curves = [], {}
 
     for agg, study in studies.items():
         p = study.best_params
         train_set = SlideLoader(files['train'], labels['train'], agg)
+        val_arrays = SVMClassifier.to_arrays(SlideLoader(files['val'], labels['val'], agg))  # load once
 
         svm = SVMClassifier(f"{model}_{agg}", final_dir / agg, **p)
-        svm.train_model(train_set)
-        rows.append({"model": model, "agg": agg, **p})
+        svm.train_model(train_set, val_arrays)          # also stores val metrics in history.json
+        scores, y = svm.predict_dataset(val_arrays)     # (decision scores, labels)
+
+
+        auroc = roc_auc_score(y, scores)
+        curves[agg] = dict(y=y, scores=scores, auroc=auroc)
+
+        # raw per-slide scores: lets you bootstrap CIs or compute AUPRC later without retraining
+        pd.DataFrame({"y_true": y, "score": scores}).to_csv(final_dir / agg / "val_scores.csv", index=False)
+
+        rows.append({"model": model, "agg": agg, "val_auroc": auroc, **p})
 
     final = pd.DataFrame(rows)
     final.to_csv(final_dir / f"final_results_{model}.csv", index=False)

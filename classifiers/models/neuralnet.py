@@ -6,7 +6,7 @@ import torch.nn as nn
 import matplotlib
 
 from sklearn.metrics import roc_auc_score, average_precision_score
-from classifiers.models.dataloader import SlideLoader
+from classifiers.dataloader import SlideLoader
 from classifiers.utils import slide_metrics
 from pathlib import Path
 from torch.utils.data import DataLoader
