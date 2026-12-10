@@ -7,15 +7,18 @@ import matplotlib
 
 from sklearn.metrics import roc_auc_score, average_precision_score
 from classifiers.models.dataloader import SlideLoader
+from classifiers.utils import slide_metrics
 from pathlib import Path
 from torch.utils.data import DataLoader
 
 matplotlib.use("Agg") # no display needed (headless)
 
+
+
 class LinNetwork(nn.Module):
-    def __init__(self, model_name: str, input_dim:int, results_dir: Path, epochs:int=250, batch_size:int=32,
-                 lr:float=1e-3, weight_decay:float=1e-4, patience:int=5, min_delta:float=1e-4,
-                 num_workers:int=4, device:str='cpu') -> None:
+    def __init__(self, model_name: str, input_dim: int, results_dir: Path,
+                    epochs: int = 250, batch_size:int=32, lr:float=1e-3, weight_decay:float=1e-4,
+                    patience:int=5, min_delta:float=1e-4, num_workers:int=0) -> None:
         """
         Init function of the LinNetwork class.
 
@@ -30,32 +33,38 @@ class LinNetwork(nn.Module):
         Rest : ...
             The other parameters are self-explanatory and not noteworthy, they pertain to various (hyper)parameters.
         """
+        super().__init__()
 
-        super().__init__()                     # was missing: nn.Module must be initialised before adding layers
-        self.dim = input_dim
         self.net = nn.Sequential(
-            nn.Linear(input_dim, input_dim // 2), nn.ReLU(),
-            nn.Linear(input_dim // 2, input_dim // 4), nn.ReLU(),
-            nn.Linear(input_dim // 4, input_dim // 8), nn.ReLU(),
-            nn.Linear(input_dim // 8, 1),      # raw logit: the sigmoid lives in the loss / predict_proba
+            nn.Linear(input_dim, 256), nn.ReLU(),
+            nn.Linear(256, 128), nn.ReLU(),
+            nn.Linear(128, 64), nn.ReLU(),
+            nn.Linear(64, 1),
         )
-        self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
-        self.to(self.device)
-        self.model_name = model_name
-        self.results_dir = Path(results_dir) / model_name
-        self.results_dir.mkdir(parents=True, exist_ok=True)
+
+        # Training related
         self.epochs, self.batch_size = epochs, batch_size
         self.lr, self.weight_decay = lr, weight_decay
         self.patience, self.min_delta = patience, min_delta
         self.num_workers = num_workers
         self.optim = torch.optim.AdamW(self.parameters(), lr=lr, weight_decay=weight_decay)
 
+        # Stats
         self.history = {"train_loss": [], "val_loss": [], "train_acc": [], "val_acc": []}
         self.best_epoch = None
         self.stopped_epoch = None
 
+        # Device setup
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.to(self.device)
 
-    def train_model(self, train_set:SlideLoader, val_set:SlideLoader) -> None:
+        # Output directories
+        self.model_name = model_name
+        self.results_dir = Path(results_dir) / model_name
+        self.results_dir.mkdir(parents=True, exist_ok=True)
+
+
+    def train_model(self, train_set:SlideLoader, val_set:SlideLoader, on_epoch_end=None) -> float:
         """
         Training loop of the model, requires a train and validation set as input.
         Everything (best model, history.json, training plot) is saved in results_dir / model_name.
@@ -91,6 +100,9 @@ class LinNetwork(nn.Module):
             for key, value in zip(self.history, (tr_loss, va_loss, tr_acc, va_acc)):
                 self.history[key].append(value)
 
+            if on_epoch_end is not None:
+                on_epoch_end(epoch, va_loss)
+
             improved = va_loss < best_val - self.min_delta
             if improved:
                 best_val, self.best_epoch, bad_epochs = va_loss, epoch, 0
@@ -110,12 +122,13 @@ class LinNetwork(nn.Module):
 
         self.load(self.results_dir, "best", load_history=False)
         config = dict(model_name=self.model_name, lr=self.lr, weight_decay=self.weight_decay,
-                        batch_size=self.batch_size, patience=self.patience, min_delta=self.min_delta,
-                        epochs=self.epochs, pos_weight=pos_weight)
+                      batch_size=self.batch_size, patience=self.patience, min_delta=self.min_delta,
+                      epochs=self.epochs, pos_weight=pos_weight)
         (self.results_dir / "history.json").write_text(json.dumps(
             {"config": config, **self.history, "best_epoch": self.best_epoch,
-                "stopped_epoch": self.stopped_epoch, "best_val_loss": best_val}, indent=2))
+             "stopped_epoch": self.stopped_epoch, "best_val_loss": best_val}, indent=2))
         self.plot()
+        return best_val
 
     def forward(self, x) -> torch.Tensor:
         """
@@ -124,13 +137,12 @@ class LinNetwork(nn.Module):
         return self.net(x).squeeze(-1)         # [B, 1] -> [B]
 
     @torch.no_grad()
-    def predict_proba(self, x) -> torch.Tensor:
-        """Probability of the positive (abnormal) class for a batch of tiles, shape [B]."""
+    def predict_proba(self, x) -> torch.Tensor:   # keep as is, batch-level
         return torch.sigmoid(self(x))
 
     @torch.no_grad()
-    def evaluate(self, dataset, threshold=0.5):
-        # Placeholder....
+    def predict_dataset(self, dataset):
+        """Probabilities of the abnormal class and true labels for a whole dataset."""
         self.eval()
         loader = DataLoader(dataset, batch_size=self.batch_size, shuffle=False,
                             num_workers=self.num_workers)
@@ -138,7 +150,11 @@ class LinNetwork(nn.Module):
         for x, y in loader:
             probs.append(self.predict_proba(x.to(self.device)).cpu())
             labels.append(y)
-        probs, labels = torch.cat(probs).numpy(), torch.cat(labels).numpy()
+        return torch.cat(probs).numpy(), torch.cat(labels).numpy()
+
+    @torch.no_grad()
+    def evaluate(self, dataset, threshold=0.5):
+        probs, labels = self.predict_dataset(dataset)
 
         return {
             "auroc": roc_auc_score(labels, probs),
@@ -160,7 +176,7 @@ class LinNetwork(nn.Module):
         folder.mkdir(parents=True, exist_ok=True)
         torch.save(self.state_dict(), folder / f"{filestem}.pt")
 
-    def load(self, folder: Path, filestem: str, load_history: bool = True) -> None:
+    def load(self, folder: Path, filestem: str = 'best', load_history: bool = True) -> None:
         """
         Load the model weights, and optionally the training history, from a folder.
         Parameters
@@ -184,6 +200,9 @@ class LinNetwork(nn.Module):
             self.best_epoch = data.get("best_epoch")
             self.stopped_epoch = data.get("stopped_epoch")
 
+    def test_metrics(self, dataset) -> dict:
+        probs, labels = self.predict_dataset(dataset)
+        return slide_metrics(labels, probs, thr=0.5)
     def plot(self) -> None:
         """
         Plot train/val loss and accuracy per epoch and save it in results_dir.

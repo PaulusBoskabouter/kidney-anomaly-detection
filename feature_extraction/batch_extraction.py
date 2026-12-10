@@ -24,8 +24,6 @@ FILES = pd.read_csv(WORK_DIR / 'feature_extraction' / 'metadata' / f'assigned_{M
 ATTEMPTS = {}
 MAX_ATTEMPTS = 3
 
-
-
 def list_slides() -> list[Path]:
     """
     Short function for fetching all the dataset files. Used for checking completion
@@ -56,9 +54,7 @@ def fetch_batch() -> list[Path]:
     list : current_batch
         a list of file Paths that have yet to be embedded of size BATCH_SIZE
     """
-
     current_batch = []
-
     for folder in REMOTE_DIR.iterdir():
         slide_location = folder / 'Kidney'
         if not slide_location.exists():

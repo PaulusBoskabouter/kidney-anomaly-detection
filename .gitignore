@@ -15,7 +15,7 @@ feature_extraction/embeddings/*
 segmentation/*
 dataset/*
 masks/*
-results/*
 */metadata/*
 data/*
 output/*
+models/*
